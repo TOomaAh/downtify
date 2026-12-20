@@ -4498,3 +4498,32 @@ def test_enrich_from_match_leaves_a_spotify_song_album_artist_alone(
     out = providers.enrich_from_match(song, match)
     assert 'album_artist' not in out
     assert 'compilation' not in out
+
+
+@pytest.mark.parametrize(
+    'candidate',
+    [
+        'Home (2019 Remastered)',
+        'Home (Remastered 2019)',
+        'Home - Remastered 2019',
+        'Home [2011 Remastered Version]',
+        'Home (Digitally Remastered)',
+    ],
+)
+def test_titles_match_remaster_tags_worded_differently(candidate):
+    # Apple Music writes "(2019 Remaster)", YouTube Music and Spotify
+    # word the same remaster their own way.
+    assert _titles_match('Home (2019 Remaster)', candidate)
+
+
+@pytest.mark.parametrize(
+    'candidate',
+    [
+        'Home (Live, 2019 Remaster)',
+        'Home (Remix) (2019 Remaster)',
+        'Homeward (2019 Remaster)',
+        'Home Again (Remastered)',
+    ],
+)
+def test_titles_match_remaster_rule_adds_no_other_take(candidate):
+    assert not _titles_match('Home (2019 Remaster)', candidate)
