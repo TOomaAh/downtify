@@ -4527,3 +4527,25 @@ def test_titles_match_remaster_tags_worded_differently(candidate):
 )
 def test_titles_match_remaster_rule_adds_no_other_take(candidate):
     assert not _titles_match('Home (2019 Remaster)', candidate)
+
+
+@pytest.mark.parametrize(
+    ('target', 'candidate'),
+    [
+        (
+            'Edward Sharpe and the Magnetic Zeros',
+            'Edward Sharpe & The Magnetic Zeros',
+        ),
+        ('Florence and the Machine', 'Florence + The Machine'),
+    ],
+)
+def test_artists_overlap_and_ampersand_plus_are_one_joiner(target, candidate):
+    result = {'artists': [{'name': candidate}]}
+    assert providers._artists_overlap([target], result)
+
+
+def test_artists_overlap_joiner_rule_keeps_other_acts_apart():
+    result = {'artists': [{'name': 'Edward Sharpe & The Magnetic Zeros'}]}
+    assert not providers._artists_overlap(
+        ['Edward Sharpe and Friends'], result
+    )

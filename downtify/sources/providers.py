@@ -3448,7 +3448,14 @@ def _norm_artist_name(name: str) -> str:
     YouTube Music disagree on it ("Eden Project" vs "The Eden Project")."""
 
     value = re.sub(r'\s+', ' ', name.casefold()).strip()
+    # "Edward Sharpe and the Magnetic Zeros" (Apple Music's French store)
+    # is "Edward Sharpe & The Magnetic Zeros" on YouTube Music, and
+    # "Florence + the Machine" is "Florence and the Machine" elsewhere.
+    value = _ARTIST_JOINER_RE.sub(' & ', value)
     return re.sub(r'^the\s+', '', value)
+
+
+_ARTIST_JOINER_RE = re.compile(r'\s+(?:&|and|\+)\s+')
 
 
 _NEGATIVE_KEYWORDS = (
