@@ -142,10 +142,12 @@ def catalog_get(path: str, **params: Any) -> httpx.Response:
     whatever the token scrape or the request raises.
     """
 
+    # Merged, not passed as ``params=``: httpx would replace the query a
+    # ``next`` page link already carries (its ``offset``).
+    url = httpx.URL(_API_ROOT + path).copy_merge_params(params)
     for attempt in range(2):
         resp = httpx.get(
-            _API_ROOT + path,
-            params=params or None,
+            url,
             headers={
                 'Authorization': f'Bearer {_current_token()}',
                 'Origin': 'https://music.apple.com',

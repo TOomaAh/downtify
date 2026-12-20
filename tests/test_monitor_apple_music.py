@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi import HTTPException
 
 from downtify.metadata import apple_music
 from downtify.metadata import apple_music_playlists as amp
@@ -289,3 +290,82 @@ def test_sweep_downloads_only_additions(monkeypatch, tmp_path):
     assert downloader.calls == ['applemusic-1', 'applemusic-2']
     assert catalog.spotify_id_for_playlist('Hits') is None
     assert len(catalog.list_tracks('Hits')) == 2
+
+
+@pytest.mark.parametrize(
+    'url',
+    [
+        'https://music.apple.com/library/playlist/p.WmzVpJ9i6o1epXg',
+        'https://music.apple.com/fr/library/playlist/p.WmzVpJ9i6o1epXg',
+    ],
+)
+def test_library_playlist_says_to_share_it(url):
+    assert amp.is_library_playlist_url(url)
+    assert monitor.parse_playlist_url(url) is None
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(monitor_routes._resolve_watch_target(url))
+    assert error.value.status_code == 400
+    assert 'pl.u-' in error.value.detail
+
+
+def test_public_link_is_not_a_library_link():
+    assert not amp.is_library_playlist_url(URL)
+
+
+def test_song_takes_each_artist_from_apple(monkeypatch):
+    monkeypatch.setattr(amp.providers, 'cover_resolution', lambda: 600)
+    row = _song_row('7', 'Nouméa', artistName="Jok'air & Linema")
+    row['relationships'] = {
+        'artists': {
+            'data': [
+                {'attributes': {'name': "Jok'air"}},
+                {'attributes': {'name': 'Linema'}},
+            ]
+        }
+    }
+    assert amp.song_from_row(row)['artists'] == ["Jok'air", 'Linema']
+    # Without the relationship, Apple's own joined name is kept.
+    row.pop('relationships')
+    assert amp.song_from_row(row)['artists'] == ["Jok'air & Linema"]
+
+
+def test_every_request_asks_for_artists(monkeypatch):
+    seen = []
+    first = f'/v1/catalog/fr/playlists/{PID}'
+    second = f'{first}/tracks?offset=100'
+    pages = {
+        first: {
+            'data': [
+                {
+                    'attributes': {'name': 'X'},
+                    'relationships': {'tracks': {'data': [], 'next': second}},
+                }
+            ]
+        },
+        second: {'data': []},
+    }
+
+    def get(path: str, **params: Any) -> _Resp:
+        seen.append(params)
+        return _Resp(pages[path])
+
+    monkeypatch.setattr(apple_music, 'catalog_get', get)
+    monitor.fetch_playlist('applemusic', KEY)
+    assert seen == [{'include[songs]': 'artists'}] * 2
+
+
+def test_catalog_get_keeps_the_page_offset(monkeypatch):
+    monkeypatch.setattr(apple_music, '_current_token', lambda: 't')
+    urls = []
+
+    def get(url: Any, **_kwargs: Any) -> MagicMock:
+        urls.append(str(url))
+        return MagicMock(status_code=200)
+
+    monkeypatch.setattr(apple_music.httpx, 'get', get)
+    apple_music.catalog_get(
+        '/v1/catalog/us/playlists/pl.x/tracks?offset=100',
+        **{'include[songs]': 'artists'},
+    )
+    assert 'offset=100' in urls[0]
+    assert 'include%5Bsongs%5D=artists' in urls[0]

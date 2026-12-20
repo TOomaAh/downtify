@@ -41,6 +41,10 @@ _PLAYLIST_URL_RE = re.compile(
 _PLAYLIST_ID_RE = re.compile(r'pl\.(?:u-)?[A-Za-z0-9]+')
 _STOREFRONT_RE = re.compile(r'[a-z]{2}')
 _HTTP_NOT_FOUND = 404
+#: Asks for each song's own artists alongside it: ``artistName`` joins
+#: them into one name ("A & B"), which no YouTube Music result carries
+#: as such - every song by two artists would find no match.
+_WITH_ARTISTS = {'include[songs]': 'artists'}
 #: Pages followed at most (Apple sends 100 songs a page): a safety stop.
 _MAX_PAGES = 100
 
@@ -54,6 +58,20 @@ def parse_playlist_url(url: str) -> Optional[tuple[str, str]]:
     if not match:
         return None
     return match.group(1).lower(), match.group(2)
+
+
+_LIBRARY_PLAYLIST_RE = re.compile(
+    r'music\.apple\.com/(?:[a-z]{2}/)?library/playlist/', re.IGNORECASE
+)
+
+
+def is_library_playlist_url(url: str) -> bool:
+    """Whether *url* is a playlist in someone's own library
+    (``music.apple.com/library/playlist/p.…``): private, readable only
+    with that listener's token, so it can't be watched. Sharing it from
+    Apple Music gives a public ``pl.u-…`` link that can."""
+
+    return bool(_LIBRARY_PLAYLIST_RE.search(str(url or '')))
 
 
 def watch_id(storefront: str, playlist_id: str) -> str:
@@ -125,6 +143,21 @@ def _artwork_url(artwork: Any, size: int) -> str:
     )
 
 
+def _artists_of(row: dict[str, Any]) -> list[str]:
+    """Each artist of a song, in Apple's order, from the ``artists``
+    relationship asked for with :data:`_WITH_ARTISTS` (``[]`` without
+    it): "Jok'air & Linema" is two artists, "Simon & Garfunkel" one."""
+
+    related = (row.get('relationships') or {}).get('artists') or {}
+    names: list[str] = []
+    for item in related.get('data') or []:
+        attrs = item.get('attributes') if isinstance(item, dict) else None
+        name = str((attrs or {}).get('name') or '').strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
 def song_from_row(row: Any) -> Optional[dict[str, Any]]:
     """A catalog ``songs`` resource as a downloadable Downtify song, or
     ``None`` for anything else (a music video, a song this storefront no
@@ -153,8 +186,7 @@ def song_from_row(row: Any) -> Optional[dict[str, Any]]:
     song: dict[str, Any] = {
         'song_id': SONG_PREFIX + song_id,
         'name': name,
-        # Apple joins every credited artist into one name ("A & B").
-        'artists': [artist],
+        'artists': _artists_of(row) or [artist],
         'album_name': str(attrs.get('albumName') or '').strip(),
         'cover_url': _artwork_url(
             attrs.get('artwork'), providers.cover_resolution()
@@ -178,7 +210,9 @@ def song_from_row(row: Any) -> Optional[dict[str, Any]]:
 
 def _playlist(value: str) -> tuple[str, dict[str, Any]]:
     storefront, playlist_id = split_watch_id(value)
-    data = _get(f'/v1/catalog/{storefront}/playlists/{playlist_id}')
+    data = _get(
+        f'/v1/catalog/{storefront}/playlists/{playlist_id}', **_WITH_ARTISTS
+    )
     rows = data.get('data') or []
     if not rows or not isinstance(rows[0], dict):
         raise ValueError(
@@ -206,7 +240,7 @@ def playlist_info_and_tracks(
     while isinstance(next_path, str) and next_path and pages < _MAX_PAGES:
         if not next_path.startswith(f'/v1/catalog/{storefront}/'):
             break
-        page = _get(next_path)
+        page = _get(next_path, **_WITH_ARTISTS)
         rows.extend(page.get('data') or [])
         next_path = page.get('next')
         pages += 1
