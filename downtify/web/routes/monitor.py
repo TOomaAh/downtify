@@ -243,7 +243,8 @@ _SPOTIFY_USER_LINK = re.compile(
 async def _resolve_watch_target(url: str) -> tuple[str, str, str]:
     """Resolve a pasted URL into ``(kind, watch_key, display_name)``.
 
-    Accepts a Spotify, public Deezer or YouTube Music playlist URL
+    Accepts a Spotify, public Deezer, YouTube Music, public Apple Music or
+    ListenBrainz playlist URL
     (watched by its tracks), and a Spotify artist URL, a YouTube Music
     artist URL (``/channel/UC...`` or ``/@handle``) or a MusicBrainz
     artist URL (watched by their discography).
@@ -343,8 +344,9 @@ async def _resolve_watch_target(url: str) -> tuple[str, str, str]:
     raise HTTPException(
         status_code=400,
         detail=(
-            'A Spotify, Deezer, YouTube Music or ListenBrainz playlist URL, or a '
-            'Spotify, YouTube Music or MusicBrainz artist URL, is required'
+            'A Spotify, Deezer, YouTube Music, Apple Music or ListenBrainz '
+            'playlist URL, or a Spotify, YouTube Music or MusicBrainz artist '
+            'URL, is required'
         ),
     )
 
